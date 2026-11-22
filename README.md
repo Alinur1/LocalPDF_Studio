@@ -2,7 +2,7 @@
 
 # LocalPDF Studio
 
-### Your Complete Offline PDF Toolkit — No Internet. No Uploads. No Compromise.
+### Your Complete Offline Desktop PDF Application — No Internet. No Uploads. No Compromise.
 
 ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/Alinur1/LocalPDF_Studio/total?style=for-the-badge&logo=github&label=Total%20downloads&color=383838&cacheSeconds=10800)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%20v3-blue.svg?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
@@ -12,7 +12,7 @@
 
 ## Support the Project
 
-If LocalPDF Studio is useful to you, the best thing you can do is **pass it on**.
+If LocalPDF Studio is useful to you, the best thing you can do is to donate.
 
 💖 Donate via [Patreon](https://www.patreon.com/cw/MdAlinurHossain?vanity=MdAlinurHossain) or [SupportKori](https://www.supportkori.com/alinur2000)
 
@@ -62,7 +62,7 @@ We're not a company. We're not monetizing anything. We're just building for the 
 
 ## The Solution
 
-A fully offline, fully open-source PDF toolkit that runs entirely on your machine.
+A fully offline, fully open-source desktop PDF application that runs entirely on your machine.
 
 - **No server.** No upload. No account.
 - **No tracking.** No telemetry. No analytics.
@@ -121,7 +121,7 @@ Your files stay local — because they always should have.
 - ✅ No account or registration wall stopping access
 - ✅ Open source — audit every line, fork freely, contribute openly
 
-If this tool protects your data, replaces something you never fully trusted, or just makes your day a little smoother — share it with someone who needs it. That matters more than anything else.
+If this PDF application protects your data, replaces something you never fully trusted, or just makes your day a little smoother — share it with someone who needs it. That matters more than anything else.
 
 ---
 
@@ -150,7 +150,7 @@ Supported on **Windows**, **Linux**, and **macOS** (x86_64).
 
 ## For Developers
 
-LocalPDF Studio is built with modern web technologies and follows open-source principles. Contributions are welcome from developers who believe in privacy-focused, offline-first software.
+LocalPDF Studio is built with modern technologies and follows open-source principles. Contributions are welcome from developers who believe in privacy-focused, offline-first software.
 
 ### Run Locally
 
