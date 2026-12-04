@@ -221,8 +221,14 @@ const createWindow = () => {
         }
     });
 
-    // Hard limit native pinch-to-zoom (trackpads)
-    mainWindow.webContents.setVisualZoomLevelLimits(1, 1);
+    // Hard limit native pinch-to-zoom (trackpads).
+    // Since Electron 45 this is async and requires the renderer frame to exist,
+    // so apply it once the first page has finished loading.
+    mainWindow.webContents.once('did-finish-load', () => {
+        mainWindow.webContents.setVisualZoomLevelLimits(1, 1).catch((err) => {
+            console.warn('Could not apply visual zoom limits:', err.message);
+        });
+    });
 
     // Intercept native keyboard shortcuts (Ctrl +/-) before they trigger native zoom.
     let markdownTabActive = false;
