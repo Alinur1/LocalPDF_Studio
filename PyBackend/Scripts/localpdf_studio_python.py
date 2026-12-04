@@ -28,6 +28,7 @@ COMMANDS = {
     "pdf_to_markdown": "pdf_to_markdown",
     "blank_duplicate_scan": "blank_duplicate_scan",
     "pdf_to_excel": "pdf_to_excel",
+    "repair_pdf": "repair_pdf",
 }
 
 

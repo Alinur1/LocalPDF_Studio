@@ -40,6 +40,7 @@ builder.Services.AddScoped<IPdfToImageInterface, PdfToImageService>();
 builder.Services.AddScoped<IAddPageNumbersInterface, AddPageNumbersService>();
 builder.Services.AddScoped<IWatermarkInterface, WatermarkService>();
 builder.Services.AddScoped<ICropPdfInterface, CropPdfService>();
+builder.Services.AddScoped<IPdfRepairInterface, PdfRepairService>();
 builder.Services.AddScoped<ILockUnlockPdfInterface, LockUnlockPdfService>();
 builder.Services.AddScoped<IPdfExtractImagesInterface, PdfExtractImagesService>();
 builder.Services.AddScoped<IGhostscriptInterface, GhostscriptService>();

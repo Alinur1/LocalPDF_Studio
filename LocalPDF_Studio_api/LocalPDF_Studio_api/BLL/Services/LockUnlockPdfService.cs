@@ -27,10 +27,12 @@ namespace LocalPDF_Studio_api.BLL.Services
     public class LockUnlockPdfService : ILockUnlockPdfInterface
     {
         private readonly ILogger<LockUnlockPdfService> _logger;
+        private readonly IPdfRepairInterface _pdfRepairService;
 
-        public LockUnlockPdfService(ILogger<LockUnlockPdfService> logger)
+        public LockUnlockPdfService(ILogger<LockUnlockPdfService> logger, IPdfRepairInterface pdfRepairService)
         {
             _logger = logger;
+            _pdfRepairService = pdfRepairService;
         }
 
         public async Task<byte[]> ProcessPdfAsync(LockUnlockRequest request)
@@ -74,38 +76,51 @@ namespace LocalPDF_Studio_api.BLL.Services
             if (lockOptions.OpenPassword.Length < 3)
                 throw new ArgumentException("Open password must be at least 3 characters long");
 
-            var document = PdfReader.Open(request.FilePath, PdfDocumentOpenMode.Modify);
-
-            document.SecuritySettings.UserPassword = lockOptions.OpenPassword;
-            document.SecuritySettings.OwnerPassword = lockOptions.OpenPassword;
-
-            switch (lockOptions.EncryptionLevel)
+            string? repairedPath = null;
+            try
             {
-                case 40:
-                    Console.WriteLine("Applying encryption level: 40-bit");
-                    document.SecurityHandler.SetEncryptionToV1();  // 40-bit RC4
-                    break;
-                case 128:
-                    Console.WriteLine("Applying encryption level: 128-bit");
-                    document.SecurityHandler.SetEncryptionToV4UsingAES();  // 128-bit AES
-                    break;
-                case 256:
-                    Console.WriteLine("Applying encryption level: 256-bit");
-                    document.SecurityHandler.SetEncryptionToV5();  // 256-bit AES
-                    break;
-                default:
-                    Console.WriteLine("Applying default encryption level: Default = 128-bit");
-                    document.SecurityHandler.SetEncryptionToV4UsingAES();  // fallback to 128-bit
-                    break;
+                var document = OpenPdfForModification(request.FilePath, out repairedPath);
+                try
+                {
+                    document.SecuritySettings.UserPassword = lockOptions.OpenPassword;
+                    document.SecuritySettings.OwnerPassword = lockOptions.OpenPassword;
+
+                    switch (lockOptions.EncryptionLevel)
+                    {
+                        case 40:
+                            Console.WriteLine("Applying encryption level: 40-bit");
+                            document.SecurityHandler.SetEncryptionToV1();  // 40-bit RC4
+                            break;
+                        case 128:
+                            Console.WriteLine("Applying encryption level: 128-bit");
+                            document.SecurityHandler.SetEncryptionToV4UsingAES();  // 128-bit AES
+                            break;
+                        case 256:
+                            Console.WriteLine("Applying encryption level: 256-bit");
+                            document.SecurityHandler.SetEncryptionToV5();  // 256-bit AES
+                            break;
+                        default:
+                            Console.WriteLine("Applying default encryption level: Default = 128-bit");
+                            document.SecurityHandler.SetEncryptionToV4UsingAES();  // fallback to 128-bit
+                            break;
+                    }
+
+                    using var memoryStream = new MemoryStream();
+                    document.Save(memoryStream, false);
+
+                    _logger.LogInformation("PDF locked successfully with {EncryptionLevel}-bit encryption: {FilePath}",
+                        lockOptions.EncryptionLevel, request.FilePath);
+                    return memoryStream.ToArray();
+                }
+                finally
+                {
+                    document.Close();
+                }
             }
-
-            using var memoryStream = new MemoryStream();
-            document.Save(memoryStream, false);
-            document.Close();
-
-            _logger.LogInformation("PDF locked successfully with {EncryptionLevel}-bit encryption: {FilePath}",
-                lockOptions.EncryptionLevel, request.FilePath);
-            return memoryStream.ToArray();
+            finally
+            {
+                DeleteFileIfExists(repairedPath);
+            }
         }
 
         private byte[] UnlockPdf(LockUnlockRequest request)
@@ -118,38 +133,143 @@ namespace LocalPDF_Studio_api.BLL.Services
             if (string.IsNullOrWhiteSpace(unlockOptions.Password))
                 throw new ArgumentException("Password is required for unlocking PDF");
 
+            string? repairedPath = null;
             try
             {
                 _logger.LogInformation("Unlocking PDF with password length: {PasswordLength}", unlockOptions.Password.Length);
 
-                var sourceDoc = PdfReader.Open(request.FilePath, unlockOptions.Password, PdfDocumentOpenMode.Import);
-                var newDoc = new PdfDocument();
-
-                foreach (PdfPage page in sourceDoc.Pages)
+                var sourceDoc = OpenPdfForImport(request.FilePath, unlockOptions.Password, out repairedPath);
+                try
                 {
-                    newDoc.AddPage(page);
+                    var newDoc = new PdfDocument();
+                    try
+                    {
+                        foreach (PdfPage page in sourceDoc.Pages)
+                        {
+                            newDoc.AddPage(page);
+                        }
+
+                        using var memoryStream = new MemoryStream();
+                        newDoc.Save(memoryStream, false);
+
+                        _logger.LogInformation("PDF unlocked successfully. Original size: {OriginalSize}, Unlocked size: {UnlockedSize}",
+                            new FileInfo(request.FilePath).Length, memoryStream.Length);
+
+                        return memoryStream.ToArray();
+                    }
+                    finally
+                    {
+                        newDoc.Close();
+                    }
                 }
-
-                using var memoryStream = new MemoryStream();
-                newDoc.Save(memoryStream, false);
-
-                sourceDoc.Close();
-                newDoc.Close();
-                _logger.LogInformation("PDF unlocked successfully. Original size: {OriginalSize}, Unlocked size: {UnlockedSize}",
-                    new FileInfo(request.FilePath).Length, memoryStream.Length);
-
-                return memoryStream.ToArray();
+                finally
+                {
+                    sourceDoc.Close();
+                }
             }
-            catch (PdfSharp.Pdf.IO.PdfReaderException ex) when (ex.Message.Contains("password"))
+            catch (PdfReaderException ex) when (ex.Message.Contains("password", StringComparison.OrdinalIgnoreCase))
             {
                 _logger.LogWarning("Wrong password provided for PDF: {FilePath}", request.FilePath);
                 throw new UnauthorizedAccessException("Incorrect password. Please check the password and try again.");
+            }
+            catch (ArgumentException)
+            {
+                // Automatic repair failed. Keep the friendly error thrown by the repair path.
+                throw;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error unlocking PDF: {FilePath}", request.FilePath);
                 throw new InvalidOperationException($"Failed to unlock PDF: {ex.Message}");
             }
+            finally
+            {
+                DeleteFileIfExists(repairedPath);
+            }
+        }
+
+        private PdfDocument OpenPdfForModification(string filePath, out string? repairedPath)
+        {
+            repairedPath = null;
+
+            try
+            {
+                return PdfReader.Open(filePath, PdfDocumentOpenMode.Modify);
+            }
+            catch (Exception ex) when (IsMalformedPdfException(ex))
+            {
+                _logger.LogWarning(ex, "PdfSharp could not parse the PDF. Attempting automatic repair: {FilePath}", filePath);
+                repairedPath = RepairPdf(filePath, null);
+                return OpenRepairedPdf(repairedPath, PdfDocumentOpenMode.Modify);
+            }
+        }
+
+        private PdfDocument OpenPdfForImport(string filePath, string password, out string? repairedPath)
+        {
+            repairedPath = null;
+
+            try
+            {
+                return PdfReader.Open(filePath, password, PdfDocumentOpenMode.Import);
+            }
+            catch (Exception ex) when (IsMalformedPdfException(ex))
+            {
+                _logger.LogWarning(ex, "PdfSharp could not parse the PDF. Attempting automatic repair: {FilePath}", filePath);
+                repairedPath = RepairPdf(filePath, password);
+                return OpenRepairedPdf(repairedPath, PdfDocumentOpenMode.Import, password);
+            }
+        }
+
+        private string RepairPdf(string filePath, string? password)
+        {
+            try
+            {
+                var repairedPath = _pdfRepairService.Repair(filePath, password);
+                _logger.LogInformation("PDF repaired successfully before locking/unlocking: {FilePath}", filePath);
+                return repairedPath;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Automatic PDF repair failed: {FilePath}", filePath);
+                throw new ArgumentException("This PDF has a damaged internal structure and could not be repaired automatically.", ex);
+            }
+        }
+
+        private PdfDocument OpenRepairedPdf(string repairedPath, PdfDocumentOpenMode openMode, string? password = null)
+        {
+            try
+            {
+                return password == null
+                    ? PdfReader.Open(repairedPath, openMode)
+                    : PdfReader.Open(repairedPath, password, openMode);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "PdfSharp could not open the repaired PDF: {RepairedPath}", repairedPath);
+                throw new ArgumentException("This PDF has a damaged internal structure and could not be repaired automatically.", ex);
+            }
+        }
+
+        private static bool IsMalformedPdfException(Exception ex)
+        {
+            if (ex is ArgumentOutOfRangeException)
+                return true;
+
+            if (ex is PdfReaderException readerException)
+            {
+                // Password errors are handled separately and must never trigger repair.
+                return !readerException.Message.Contains("password", StringComparison.OrdinalIgnoreCase);
+            }
+
+            return false;
+        }
+
+        private static void DeleteFileIfExists(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return;
+
+            try { File.Delete(path); } catch { /* Cleanup best effort */ }
         }
     }
 }
