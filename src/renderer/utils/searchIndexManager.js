@@ -20,7 +20,7 @@
 
 export class SearchIndexManager {
     constructor() {
-        this._enabled = localStorage.getItem('searchEnabled') === 'true';
+        this._enabled = localStorage.getItem('searchEnabled') !== 'false';
     }
 
     isEnabled() {
