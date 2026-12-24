@@ -19,7 +19,8 @@
 // src/main/services/metadataService.js
 
 function setKeywords(pdfDoc, keywords) {
-    pdfDoc.setKeywords(keywords ? keywords.split(',').map(k => k.trim()) : []);
+    // pdf-lib joins the array with spaces, so splitting on commas would lose them
+    pdfDoc.setKeywords(keywords ? [keywords] : []);
 }
 
 module.exports = { setKeywords };
