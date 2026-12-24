@@ -15,6 +15,7 @@
 
 import sys
 import os
+import html
 import io
 import zipfile
 import base64
@@ -257,6 +258,38 @@ def latin_font_paths():
     return (cfg or {}).get("latin_fonts") or DEFAULT_LATIN_FONTS
 
 
+def needs_shaping(text):
+    # Indic scripts (Devanagari to Sinhala) reorder vowel signs and join consonants
+    return any(0x0900 <= ord(ch) <= 0x0DFF for ch in text or "")
+
+
+def shape_text(text, font_size, ascent):
+    """Draw text with MuPDF, which shapes it and has its own Noto fonts for
+    these scripts. Pillow can only shape when the system provides FriBiDi.
+
+    Returns the text as a mask, and how far its top is below the point that
+    Pillow's draw.text() would be given.
+    """
+    lines = text.splitlines()
+    css = "* {font-family: sans-serif; font-size: 100px; margin: 0; white-space: pre;}"
+    zoom = font_size / 100
+    with fitz.open() as doc:
+        page = doc.new_page(width=300 * (max(map(len, lines)) + 2), height=200 * (len(lines) + 1))
+        page.insert_htmlbox(page.rect, html.escape("\n".join(lines)), css=css)
+        spans = [span for block in page.get_text("dict")["blocks"]
+                 for line in block["lines"] for span in line["spans"]]
+        baseline = min(span["origin"][1] for span in spans)
+        # vowel signs can reach outside the line box, so leave room around it
+        area = fitz.Rect()
+        for span in spans:
+            area |= span["bbox"]
+        area = (area + (-100, -100, 100, 100)) & page.rect
+        pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), clip=area, alpha=True)
+        mask = Image.frombytes("RGBA", (pix.width, pix.height), pix.samples).getchannel("A")
+    ink = mask.getbbox()
+    return mask.crop(ink), round(pix.y + ink[1] - baseline * zoom + ascent)
+
+
 def create_high_quality_image(text, font_size, text_color, opacity, rotation):
     dpi = 300
     scale_factor = dpi / 72.0
@@ -275,15 +308,20 @@ def create_high_quality_image(text, font_size, text_color, opacity, rotation):
     if font is None:
         font = ImageFont.load_default()
 
-    temp_image = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
-    temp_draw = ImageDraw.Draw(temp_image)
-    try:
-        bbox = temp_draw.textbbox((0, 0), text, font=font)
-        text_width = bbox[2] - bbox[0]
-        text_height = bbox[3] - bbox[1]
-    except Exception:
-        text_width = len(text) * font_size * scale_factor
-        text_height = font_size * scale_factor
+    mask = None
+    if needs_shaping(text):
+        mask, mask_top = shape_text(text, int(font_size * scale_factor), font.getmetrics()[0])
+        text_width, text_height = mask.size
+    else:
+        temp_image = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+        temp_draw = ImageDraw.Draw(temp_image)
+        try:
+            bbox = temp_draw.textbbox((0, 0), text, font=font)
+            text_width = bbox[2] - bbox[0]
+            text_height = bbox[3] - bbox[1]
+        except Exception:
+            text_width = len(text) * font_size * scale_factor
+            text_height = font_size * scale_factor
 
     padding = int(font_size * scale_factor * 0.8)
     width = int(text_width + padding * 2)
@@ -301,7 +339,10 @@ def create_high_quality_image(text, font_size, text_color, opacity, rotation):
         r, g, b = 52, 152, 219
 
     alpha = int(255 * opacity / 100)
-    draw.text((x, y), text, fill=(r, g, b, alpha), font=font)
+    if mask is not None:
+        draw.bitmap((x, y + mask_top), mask, fill=(r, g, b, alpha))
+    else:
+        draw.text((x, y), text, fill=(r, g, b, alpha), font=font)
     if rotation != 0:
         image = image.rotate(-rotation, expand=True, resample=Image.BICUBIC, fillcolor=(0, 0, 0, 0))
     return image
