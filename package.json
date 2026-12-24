@@ -21,6 +21,7 @@
     "prestart": "node scripts/setup-backend.js",
     "start": "electron . --no-sandbox",
     "test:markdown": "node --test src/renderer/utils/markdown/markdown.test.mjs",
+    "test:metadata": "node --test src/main/services/metadataService.test.js",
     "prepack": "node scripts/setup-backend.js",
     "pack": "electron-builder --dir",
     "predist": "node scripts/setup-backend.js",
