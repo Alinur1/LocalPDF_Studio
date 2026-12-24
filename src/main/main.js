@@ -31,6 +31,7 @@ const Tesseract = require('tesseract.js');
 const gotTheLock = app.requestSingleInstanceLock();
 const pdfTabsService = require('./services/pdfTabsService.js');
 const wallpaperService = require('./services/wallpaperService.js');
+const { setKeywords } = require('./services/metadataService.js');
 
 let apiProcess = null;
 let apiPort = null;
@@ -971,11 +972,7 @@ ipcMain.handle('save-pdf-with-metadata', async (event, { filePath, metadata }) =
         pdfDoc.setCreator(metadata.creator || '');
         pdfDoc.setProducer(metadata.producer || '');
 
-        if (metadata.keywords) {
-            pdfDoc.setKeywords(metadata.keywords.split(',').map(k => k.trim()));
-        } else {
-            pdfDoc.setKeywords([]);
-        }
+        setKeywords(pdfDoc, metadata.keywords);
 
         if (!metadata.title && !metadata.author && !metadata.creator && !metadata.producer) {
             pdfDoc.setCreationDate(new Date(0));
